@@ -1,0 +1,62 @@
+             User
+               |
+               v
+              DNS
+   (www.foobar.com -> LB cluster IPs)
+               |
+               v
+       +-------------------+
+       |  Load Balancer 1  |
+       |  Load Balancer 2  |  <-- Cluster HAProxy
+       +-------------------+
+              |        |
+              v        v
+   +-------------+  +-------------+
+   | Web Server  |  | Web Server  |
+   |   (Nginx)   |  |   (Nginx)   |
+   +-------------+  +-------------+
+            |        |
+            v        v
+   +-----------------------------+
+   |    Application Servers      |
+   |  (App logic, Code base)     |
+   +-----------------------------+
+                 |
+                 v
+       +---------------------+
+       | Primary DB (Master) |
+       | Replica DB (Slave)  |
+       +---------------------+
+
+               Response
+                  |
+                  v
+            User’s Browser
+
+            
+## New Elements Added
+
+Extra server: improves redundancy and distributes workload.
+
+Second Load Balancer (HAProxy in cluster): removes SPOF at the LB level. If one LB fails, the other takes over.
+
+Splitting components: Web servers (Nginx), Application servers, and Database servers are separated. This ensures each layer can scale independently and avoids resource contention.
+
+## Component Roles
+
+Web Servers (Nginx): Serve static files and forward dynamic requests to application servers.
+
+Application Servers: Execute business logic, run the code base.
+
+Database Servers (MySQL): Primary handles writes + reads, Replica handles reads.
+
+## Benefits of Scaling Up
+
+Increased redundancy.
+
+Improved scalability: each component can be scaled independently.
+
+Higher reliability: failures in one layer don’t impact the others directly.
+
+
+
