@@ -1,0 +1,137 @@
+               User
+                 |
+                 v
+             Internet
+                 |
+                 v
+        +-------------------+       <-- Edge Firewall (FW-Edge)
+        |   Edge Firewall   |  (filters traffic, rate-limiting, WAF)
+        +-------------------+
+                 |
+                 v
+  DNS (www.foobar.com -> Load Balancer IP)
+                 |
+                 v
+        +-------------------+
+        |   Load Balancer   |  (HAProxy or similar)
+        |  SSL Termination* |  (serves SSL cert for www.foobar.com)
+        +-------------------+
+                 |
+         +-------+-------+
+         |               |
+         v               v
+   +-----------+    +-----------+
+   |  Server 1 |    |  Server 2 |       Each server protected by a Host Firewall
+   |-----------|    |-----------|
+   | Host FW   |    | Host FW   |       (FW-Host-1, FW-Host-2)
+   | Nginx     |    | Nginx     |
+   | App Server|    | App Server|
+   | Code Base |    | Code Base |
+   | Mon Agent |    | Mon Agent |
+   +-----------+    +-----------+
+         \               /
+          \             /
+           \           /
+            v         v
+      +-----------------------+
+      |      Database Layer   |
+      | +-------------------+ |
+      | | Primary (Master)  | |
+      | | Write + Read      | | (may sit behind Host FW-DB)
+      | +-------------------+ |
+      |        | Replicates   |
+      | +-------------------+ |
+      | | Replica (Slave)   | |
+      | | Read-only         | |
+      | +-------------------+ |
+      +-----------------------+
+                 |
+                 v
+       +-------------------+
+       | Host Firewall DB  |  (FW-DB)
+       +-------------------+
+
+Other components:
+- SSL Certificate: issued for www.foobar.com and loaded on the Load Balancer (or optionally on each web server)
+- Monitoring Agents (3): installed on Load Balancer, Server1, Server2 (collect logs, metrics and forward to collector/Sumologic)
+- Edge Firewall, Host Firewalls (3 total): FW-Edge, FW-Host-1/2, FW-DB (counts as three host firewalls if edge + 2 host firewalls; adjust per requirement)
+
+* Note about SSL termination: shown at Load Balancer for convenience. See Issues section for why this can be a problem.
+
+--------------------------------------------------
+# Explanations
+
+### Load Balancer (HAProxy):
+- Distributes incoming HTTPS requests to backend servers.
+- Holds the SSL certificate to terminate TLS (option), performs health checks, and routes traffic.
+- Algorithm: Round Robin or least-connections; choose least-connections for uneven server capacity.
+
+### Firewalls (why we add them):
+- **Edge Firewall (FW-Edge):** Protects perimeter, blocks unwanted IPs, rate-limits, can implement WAF rules to mitigate common web attacks.
+- **Host Firewalls (FW-Host-1/2/DB):** Restrict which ports/services each host exposes (e.g., only allow 443 from LB to web server, only allow DB port from app servers).
+- Having both edge and host firewalls implements defense-in-depth.
+
+### SSL Certificate & HTTPS (why):
+- HTTPS provides **confidentiality**, **integrity**, and **server authentication** via TLS.
+- We serve www.foobar.com over HTTPS to protect user data and prevent MITM attacks.
+- Certificate is installed on the Load Balancer (common setup) or on each web server (end-to-end TLS).
+
+### Monitoring (what & why):
+- Monitoring collects metrics (CPU, memory, disk, NGINX metrics, request rate/QPS), logs (access/error), and traces (optional).
+- Use monitoring agents (collectors) on the hosts to push logs/metrics to a central service (Sumologic, Datadog, Prometheus+Grafana).
+- Example: 3 monitoring clients (agents) run on Load Balancer, Server1, Server2, forwarding to the monitoring backend.
+
+### How monitoring collects data:
+- **Push model:** host agent (fluentd/collectd/metricbeat) reads logs and metrics and pushes to central collector (Sumologic).
+- **Pull model:** Prometheus scrapes metrics endpoints (e.g., /metrics or NGINX exporter) periodically.
+- For log analysis, agents forward access and error logs to the collector where they are indexed and available for queries/alerts.
+
+### How to monitor Web Server QPS (queries per second):
+- Enable Nginx `stub_status` or expose metrics via an exporter.
+- Use an exporter/agent to expose `requests per second` and `active connections`.
+- Monitoring backend aggregates the metric; create dashboards and set alerts on thresholds (e.g., high QPS, error rate spike).
+- For HAProxy/Load Balancer, monitor request counters and backend health via the balancer’s stats.
+
+--------------------------------------------------
+# Active-Active vs Active-Passive (short)
+
+- **Active-Active:** multiple web servers actively handle traffic (load balanced). Better utilization and redundancy.
+- **Active-Passive:** secondary node stays idle until primary fails (failover). Simpler but less resource-efficient.
+
+--------------------------------------------------
+## Database Primary-Replica (how it works)
+
+- Primary database accepts **writes** and propagates changes to Replica(s) asynchronously or semi-synchronously.
+- Replicas accept **read-only** queries; can be promoted to Primary if Primary fails (requires failover orchestration).
+- From application perspective: writes → Primary, reads → Primaries or Replicas (read-scaling).
+
+### Difference Primary vs Replica for application:
+- Primary must be contacted for write transactions.
+- Replicas are safe for reads but can lag behind Primary (replication delay), so reads may be slightly stale.
+
+--------------------------------------------------
+# Issues / Limitations (things to explain / mitigate)
+
+## 1) **Terminating SSL at the Load Balancer is an issue if internal traffic is unencrypted**
+   - If LB terminates TLS and forwards plain HTTP to backend servers, internal network traffic is unencrypted and could be intercepted.
+   - Mitigation: use TLS passthrough or re-encrypt to backends (end-to-end TLS): LB terminates client TLS, then opens TLS to backends using backend certs.
+
+## 2) **Only one MySQL server accepting writes is a risk**
+   - Primary is a SPOF for writes; if Primary fails, writes stop until failover.
+   - Mitigation: automated failover (e.g., MHA, Orchestrator) or multi-primary clusters (Galera) depending on requirements.
+
+## 3) **Servers with all same components (DB + Web + App on same host) is problematic**
+   - Violates separation of concerns: resource contention, harder to scale parts independently, security boundary collapse.
+   - Better: separate responsibilities (stateless web/app on multiple nodes; dedicated DB nodes).
+
+## 4) **Other security & operational gaps**
+   - No centralized logging/alerting or monitoring could delay incident response.
+   - No WAF, insufficient TLS configuration, weak ciphers, expired certs – all risks.
+
+--------------------------------------------------
+### Notes on deployment & best-practices
+- Use infrastructure as code to provision firewalls, load balancer config, certs, and monitoring.
+- Keep web servers stateless (store sessions in Redis or DB) so horizontal scaling is easier.
+- Use automated orchestration for DB failover and backups.
+- Regularly rotate certificates and enforce TLS 1.2/1.3 with strong ciphers.
+- Harden firewalls: deny-by-default rules and only open required ports.

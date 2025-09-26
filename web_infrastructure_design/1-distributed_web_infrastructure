@@ -1,0 +1,80 @@
+```
+               User
+                |
+                v
+                DNS
+(www.foobar.com -> Load Balancer IP)
+                |
+                v
+      +-------------------+
+      |   Load Balancer   |  (HAProxy)
+      |  Algorithm: Round |  
+      |  Robin (distrib.  |
+      |  requests evenly) |
+      +-------------------+
+         |             |
+         v             v
+   +-----------+  +-----------+
+   |  Server 1 |  |  Server 2 |
+   |-----------|  |-----------|
+   | Nginx     |  | Nginx     |
+   | App Server|  | App Server|
+   | Code Base |  | Code Base |
+   +-----------+  +-----------+
+        |              |
+        +-----v   v----+
+             Database
+    +---------------------+
+    |  Primary (Master)   | <-- handles writes + reads
+    |  Replicates to ---> |
+    |  Replica (Slave)    | <-- handles reads only
+    +---------------------+
+
+            Response
+               |
+               v
+          User’s Browser
+```
+
+
+
+# Explanations
+
+### Load Balancer (HAProxy):
+Distributes incoming traffic between the two servers. We configure it with the Round Robin algorithm → each new request is sent to the next available server.
+
+### Servers (2): Each contains:
+
+Nginx (web server) → serves static files, forwards dynamic requests to the application server
+
+Application server → runs the application code
+
+Code base → the actual code of the website
+
+### Database (MySQL):
+
+Primary node (Master): manages writes and reads.
+
+Replica node (Slave): receives replicated data from the Primary and is used for reads only. This improves performance and provides redundancy.
+
+# Active-Active vs Active-Passive
+
+Here we use Active-Active: both servers (Server 1 and Server 2) are active and receive requests.
+
+Active-Passive means only one server is active at a time, the other stays idle until failover.
+
+# Issues / Limitations
+
+## 1. SPOF (Single Point of Failure):
+
+The Load Balancer itself (if it fails, no traffic reaches the servers).
+
+The Primary Database (if it fails, no more writes possible).
+
+## 2. Security issues:
+
+No firewall, no HTTPS → traffic is unencrypted, vulnerable to attacks.
+
+## 3. No monitoring:
+
+We cannot detect failures or overloaded servers automatically.

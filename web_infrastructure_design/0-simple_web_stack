@@ -1,0 +1,96 @@
+# 1. Scenario: User accessing www.foobar.com
+
+A user types www.foobar.com in their browser.
+
+The browser asks the DNS to resolve www.foobar.com into an IP.
+
+www is an A record that points to the server IP: 8.8.8.8.
+
+The browser now knows where to connect and sends an HTTP request to 8.8.8.8 on port 80 (or 443 for HTTPS).
+
+The request reaches our server at 8.8.8.8, which contains:
+
+Nginx (Web server) → receives the HTTP request.
+
+Application server → runs the website logic (PHP, Python, Node.js, etc.).
+
+Application code (codebase) → the source code of the website.
+
+MySQL Database → stores persistent data.
+
+Nginx:
+
+Serves static files (images, CSS, JS).
+
+For dynamic requests, it forwards the request to the application server.
+
+The application server executes the code, may query the MySQL database, and prepares a response.
+
+The response goes back through Nginx, which sends it to the user’s browser.
+
+The browser renders the page.
+
+# 2. ASCII Whiteboard Diagram
+```
+   User
+     |
+     v
+   DNS (www -> 8.8.8.8)
+     |
+     v
++------------------------------+
+|           Server             |
+|  (IP: 8.8.8.8)               |
+|                              |
+|  +-----------------------+   |
+|  | Nginx (Web server)    |   |
+|  |   - Serves static     |   |
+|  |   - Forwards dynamic  |   |
+|  +-----------------------+   |
+|           |                  |
+|           v                  |
+|   +-----------------------+  |
+|   | Application server    |  |
+|   | Runs code (PHP/Python)|  |
+|   +-----------------------+  |
+|           |                  |
+|           v                  |
+|   +-----------------------+  |
+|   | MySQL Database        |  |
+|   | Stores persistent data|  |
+|   +-----------------------+  |
++------------------------------+
+     |
+     v
+   Response
+     |
+     v
+   User’s Browser
+```
+
+
+# 3. Component Roles
+
+Server: The physical/virtual machine (IP: 8.8.8.8).
+
+Domain name (foobar.com): Human-readable way to access the server.
+
+DNS record (A record for www): Maps www.foobar.com → 8.8.8.8.
+
+Web server (Nginx): Handles HTTP requests, serves static content, proxies dynamic requests.
+
+Application server: Runs the business logic, processes requests, interacts with the database.
+
+Application code (codebase): The source code of the website.
+
+Database (MySQL): Stores and retrieves structured data (e.g., users, posts).
+
+Communication protocol: HTTP/HTTPS over TCP/IP.
+
+# 4. Limitations / Issues
+
+SPOF (Single Point of Failure): If the server crashes, the website is offline.
+
+Downtime during maintenance: Restarting services (Nginx, app server) or deploying code makes the site temporarily unavailable.
+
+Scalability limitations: A single server cannot handle very high traffic efficiently.
